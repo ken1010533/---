@@ -1,66 +1,66 @@
 import requests
 import os
-import sys
-import zipfile
-import shutil
+import hashlib
 
-# 🔧 改成你的 repo
 GITHUB_API = "https://api.github.com/repos/ken1010533/---/releases/latest"
-目前版本 = "1.0.0"
+
+本地檔案 = "app.exe"   # 你的主程式
+下載檔案 = "update.exe"
 
 
-def 取得最新版本():
-    try:
-        res = requests.get(GITHUB_API)
-        data = res.json()
-        最新版本 = data["tag_name"].replace("v", "")
-        下載網址 = data["assets"][0]["browser_download_url"]
-        return 最新版本, 下載網址
-    except Exception:
-        return None, None
+def 計算檔案hash(路徑):
+    h = hashlib.md5()
+    with open(路徑, 'rb') as f:
+        for chunk in iter(lambda: f.read(8192), b''):
+            h.update(chunk)
+    return h.hexdigest()
 
 
-def 下載更新(url):
-    print("下載更新中...")
+def 取得下載網址():
+    headers = {"User-Agent": "Mozilla/5.0"}
+    res = requests.get(GITHUB_API, headers=headers)
+    data = res.json()
+    return data["assets"][0]["browser_download_url"]
+
+
+def 下載檔案(url):
     r = requests.get(url, stream=True)
-
-    with open("update.zip", "wb") as f:
+    with open(下載檔案, "wb") as f:
         for chunk in r.iter_content(1024):
             f.write(chunk)
 
-    print("下載完成")
-
-
-def 解壓更新():
-    print("更新中...")
-
-    with zipfile.ZipFile("update.zip", 'r') as zip_ref:
-        zip_ref.extractall("update_temp")
-
-    # 覆蓋檔案
-    for root, dirs, files in os.walk("update_temp"):
-        for file in files:
-            src = os.path.join(root, file)
-            dst = os.path.join(".", file)
-            shutil.copy2(src, dst)
-
-    print("更新完成")
-
 
 def 檢查更新():
-    最新版本, url = 取得最新版本()
-
-    if not 最新版本:
-        print("無法取得版本資訊")
+    try:
+        url = 取得下載網址()
+    except:
+        print("無法取得更新")
         return
 
-    if 最新版本 > 目前版本:
-        print(f"發現新版本: {最新版本}")
+    print("檢查更新中...")
 
-        下載更新(url)
-        解壓更新()
+    # 如果本地沒有檔案 → 直接下載
+    if not os.path.exists(本地檔案):
+        下載檔案(url)
+        os.rename(下載檔案, 本地檔案)
+        print("首次下載完成")
+        return
 
-        print("請重新啟動程式")
-        sys.exit()
+    # 下載新版本
+    下載檔案(url)
+
+    # 比較 hash
+    本地hash = 計算檔案hash(本地檔案)
+    新hash = 計算檔案hash(下載檔案)
+
+    if 本地hash != 新hash:
+        print("發現更新，正在替換...")
+
+        os.remove(本地檔案)
+        os.rename(下載檔案, 本地檔案)
+
+        print("更新完成，請重新啟動")
+        os._exit(0)
     else:
+        os.remove(下載檔案)
         print("已是最新版本")
