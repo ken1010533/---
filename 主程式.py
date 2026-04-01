@@ -7,7 +7,7 @@ def 顯示進度(目前, 總數):
     百分比 = (目前 / 總數) * 100
     print(f"\r比對進度: {目前}/{總數} ({百分比:.2f}%)", end="", flush=True)
 
-
+ 
 def 選擇多資料夾():
     root = Tk()
     root.withdraw()
