@@ -5,7 +5,7 @@ import zipfile
 import shutil
 
 # 🔧 改成你的 repo
-GITHUB_API = "https://api.github.com/repos/你的帳號/你的專案/releases/latest"
+GITHUB_API = "https://api.github.com/repos/ken1010533/---/releases/latest"
 目前版本 = "1.0.0"
 
 
