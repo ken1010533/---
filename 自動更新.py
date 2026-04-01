@@ -1,66 +1,58 @@
-import requests
+import subprocess
 import os
-import hashlib
-
-GITHUB_API = "https://api.github.com/repos/ken1010533/---/releases/latest"
-
-本地檔案 = "app.exe"   # 你的主程式
-下載檔案 = "update.exe"
+import sys
 
 
-def 計算檔案hash(路徑):
-    h = hashlib.md5()
-    with open(路徑, 'rb') as f:
-        for chunk in iter(lambda: f.read(8192), b''):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def 取得下載網址():
-    headers = {"User-Agent": "Mozilla/5.0"}
-    res = requests.get(GITHUB_API, headers=headers)
-    data = res.json()
-    return data["assets"][0]["browser_download_url"]
-
-
-def 下載檔案(url):
-    r = requests.get(url, stream=True)
-    with open(下載檔案, "wb") as f:
-        for chunk in r.iter_content(1024):
-            f.write(chunk)
+def 執行指令(cmd):
+    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
 
 def 檢查更新():
+    repo_path = os.path.abspath(os.path.dirname(__file__))
+
     try:
-        url = 取得下載網址()
-    except:
-        print("無法取得更新")
-        return
+        # 1️⃣ 確認是 git 專案
+        if not os.path.exists(os.path.join(repo_path, ".git")):
+            print("❌ 非 Git 專案，無法更新")
+            return
 
-    print("檢查更新中...")
+        print("🔍 檢查更新中...")
 
-    # 如果本地沒有檔案 → 直接下載
-    if not os.path.exists(本地檔案):
-        下載檔案(url)
-        os.rename(下載檔案, 本地檔案)
-        print("首次下載完成")
-        return
+        # 2️⃣ 更新遠端資訊
+        執行指令(['git', 'remote', 'update'])
 
-    # 下載新版本
-    下載檔案(url)
+        # 3️⃣ 檢查是否落後
+        result = 執行指令(['git', 'status', '-uno'])
+        status = result.stdout
 
-    # 比較 hash
-    本地hash = 計算檔案hash(本地檔案)
-    新hash = 計算檔案hash(下載檔案)
+        if 'behind' in status:
+            print("🔄 發現更新，開始同步...")
 
-    if 本地hash != 新hash:
-        print("發現更新，正在替換...")
+            # 4️⃣ 強制同步（最穩）
+            執行指令(['git', 'fetch', '--all'])
+            執行指令(['git', 'reset', '--hard', 'origin/main'])  # ⚠️ 如果不是 main 要改
 
-        os.remove(本地檔案)
-        os.rename(下載檔案, 本地檔案)
+            print("✅ 更新完成，重新啟動中...")
 
-        print("更新完成，請重新啟動")
-        os._exit(0)
-    else:
-        os.remove(下載檔案)
-        print("已是最新版本")
+            # 5️⃣ 自動重啟
+            os.execl(sys.executable, sys.executable, *sys.argv)
+
+        else:
+            print("✅ 已是最新版本")
+
+    except subprocess.CalledProcessError as e:
+        output = e.stderr if e.stderr else str(e)
+
+        # 修正 safe.directory 問題
+        if "dubious ownership" in output:
+            print("⚠️ 修正 Git 安全目錄...")
+            subprocess.run([
+                'git', 'config', '--global',
+                '--add', 'safe.directory', repo_path
+            ])
+            檢查更新()
+        else:
+            print("⚠️ 更新失敗：", output)
+
+    except Exception as e:
+        print("⚠️ 更新失敗：", e)
