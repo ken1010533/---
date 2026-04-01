@@ -16,7 +16,7 @@ def 取得最新版本():
         最新版本 = data["tag_name"].replace("v", "")
         下載網址 = data["assets"][0]["browser_download_url"]
         return 最新版本, 下載網址
-    except:
+    except Exception:
         return None, None
 
 

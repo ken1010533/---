@@ -3,8 +3,6 @@ from 重複比對 import 找出重複檔案
 from 匯出Excel import 輸出Excel
 from tkinter import filedialog, Tk
 from 自動更新 import 檢查更新
-def 主程式():
-    檢查更新()  # 👈 放最前面
 def 顯示進度(目前, 總數):
     百分比 = (目前 / 總數) * 100
     print(f"\r比對進度: {目前}/{總數} ({百分比:.2f}%)", end="", flush=True)
@@ -26,6 +24,7 @@ def 選擇多資料夾():
 
 
 def 主程式():
+    檢查更新()
     路徑列表 = 選擇多資料夾()
 
     if not 路徑列表:
