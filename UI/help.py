@@ -24,12 +24,10 @@ class 幫助分頁(ttk.Frame):
 4. 點擊「刪除選取的重複檔案」
 
 【注意事項】
-
-- 刪除前請先到設定頁開啟「允許刪除」
 - 刪除的檔案無法復原，請謹慎操作
         """
 
         ttk.Label(self, text=說明, justify="left").pack(padx=20, pady=10)
 
-        ttk.Button(self, text="返回首頁",
-                   command=lambda: self.main_app.notebook.select(0)).pack(pady=10)
+        # ttk.Button(self, text="返回首頁",
+        #            command=lambda: self.main_app.notebook.select(0)).pack(pady=10)
