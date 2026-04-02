@@ -6,7 +6,7 @@ import sys
 def 執行指令(cmd):
     return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
-
+ 
 def 檢查更新():
     repo_path = os.path.abspath(os.path.dirname(__file__))
 
