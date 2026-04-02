@@ -1,125 +1,150 @@
-# core/duplicate_finder.py
 import os
-from PIL import Image
-import imagehash
-from openpyxl import Workbook
-from openpyxl.styles import PatternFill
-import subprocess
-import platform
+import hashlib
+from collections import defaultdict
+
+try:
+    from openpyxl import Workbook
+except ImportError:
+    Workbook = None
 
 
-def 找出重複圖片(資料夾路徑, hash大小=8):
+# =========================
+# 支援副檔名
+# =========================
+圖片副檔名集合 = {
+    ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp", ".tiff"
+}
+
+影片副檔名集合 = {
+    ".mp4", ".mov", ".avi", ".mkv", ".wmv", ".flv", ".webm", ".m4v", ".mpeg", ".mpg"
+}
+
+支援副檔名集合 = 圖片副檔名集合 | 影片副檔名集合
+
+
+# =========================
+# 檔案類型判斷
+# =========================
+def 是支援檔案(檔名):
+    副檔名 = os.path.splitext(檔名)[1].lower()
+    return 副檔名 in 支援副檔名集合
+
+
+def 取得檔案類型(檔案路徑):
+    副檔名 = os.path.splitext(檔案路徑)[1].lower()
+
+    if 副檔名 in 圖片副檔名集合:
+        return "圖片"
+    elif 副檔名 in 影片副檔名集合:
+        return "影片"
+    return "未知"
+
+
+# =========================
+# 掃描檔案
+# =========================
+def 取得資料夾內所有支援檔案路徑(資料夾路徑):
+    檔案路徑列表 = []
+
+    for 根目錄, _, 檔案列表 in os.walk(資料夾路徑):
+        for 檔名 in 檔案列表:
+            if 是支援檔案(檔名):
+                完整路徑 = os.path.normpath(os.path.abspath(os.path.join(根目錄, 檔名)))
+                檔案路徑列表.append(完整路徑)
+
+    return 檔案路徑列表
+
+
+# =========================
+# 計算雜湊
+# =========================
+def 計算檔案雜湊值(檔案路徑, 區塊大小=1024 * 1024):
+    雜湊物件 = hashlib.md5()
+
+    with open(檔案路徑, "rb") as 檔案:
+        while True:
+            資料 = 檔案.read(區塊大小)
+            if not 資料:
+                break
+            雜湊物件.update(資料)
+
+    return 雜湊物件.hexdigest()
+
+
+# =========================
+# 找出重複檔案
+# =========================
+def 找出重複檔案(資料夾路徑, 進度回呼=None):
     """
-    回傳格式：[
-        ["檔案1", "檔案2", "檔案3"],  # 第一組重複
-        ["檔案4", "檔案5"],           # 第二組重複
-        ...
+    回傳格式：
+    [
+        [保留檔案, 重複檔案1, 重複檔案2],
+        [保留檔案, 重複檔案1]
     ]
+
+    進度回呼格式：
+    進度回呼(目前數量, 總數, 目前檔案路徑)
     """
-    if not os.path.exists(資料夾路徑):
-        return []
 
-    hash_dict = {}
+    檔案路徑列表 = 取得資料夾內所有支援檔案路徑(資料夾路徑)
+    總數 = len(檔案路徑列表)
 
-    for root, dirs, files in os.walk(資料夾路徑):
-        for file in files:
-            if not file.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp', '.gif')):
-                continue
+    雜湊分組 = defaultdict(list)
 
-            完整路徑 = os.path.join(root, file)
+    for 索引, 檔案路徑 in enumerate(檔案路徑列表, start=1):
+        try:
+            雜湊值 = 計算檔案雜湊值(檔案路徑)
+            雜湊分組[雜湊值].append(檔案路徑)
+        except Exception:
+            pass
+
+        if 進度回呼:
+            進度回呼(索引, 總數, 檔案路徑)
+
+    重複組列表 = []
+
+    for 路徑列表 in 雜湊分組.values():
+        if len(路徑列表) > 1:
+            重複組列表.append(路徑列表)
+
+    return 重複組列表
+
+
+# 為了相容你原本 UI 的函式名稱
+def 找出重複圖片(資料夾路徑, 進度回呼=None):
+    return 找出重複檔案(資料夾路徑, 進度回呼=進度回呼)
+
+
+# =========================
+# 匯出 Excel
+# =========================
+def 輸出Excel(重複組列表, 輸出檔名="重複檔案掃描結果.xlsx"):
+    if Workbook is None:
+        raise ImportError("請先安裝 openpyxl：pip install openpyxl")
+
+    工作簿 = Workbook()
+    工作表 = 工作簿.active
+    工作表.title = "重複檔案結果"
+
+    工作表.append(["群組", "檔案類型", "是否保留", "檔案名稱", "完整路徑", "大小(KB)"])
+
+    for 群組索引, 路徑列表 in enumerate(重複組列表, start=1):
+        for 檔案索引, 路徑 in enumerate(路徑列表):
+            是否保留 = "保留" if 檔案索引 == 0 else "可刪除"
+            檔案類型 = 取得檔案類型(路徑)
+            檔名 = os.path.basename(路徑)
+
             try:
-                img = Image.open(完整路徑)
-                phash = str(imagehash.phash(img, hash_size=hash大小))
-                if phash not in hash_dict:
-                    hash_dict[phash] = []
-                hash_dict[phash].append(完整路徑)
+                大小KB = round(os.path.getsize(路徑) / 1024, 1)
             except Exception:
-                continue
+                大小KB = 0
 
-    # 過濾出有重複的組（至少兩個檔案），並只保留路徑列表
-    重複組 = [路徑列表 for phash, 路徑列表 in hash_dict.items() if len(路徑列表) >= 2]
-    return 重複組
+            工作表.append([群組索引, 檔案類型, 是否保留, 檔名, 路徑, 大小KB])
 
+    工作簿.save(輸出檔名)
 
-def 輸出Excel(重複資料, 輸出檔="重複檔案.xlsx"):
-    """
-    將重複檔案列表輸出成 Excel 檔案
-    
-    重複資料格式：[
-        ["檔案1", "檔案2", "檔案3"],
-        ["檔案4", "檔案5"],
-        ...
-    ]
-    """
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "重複檔案"
-
-    if not 重複資料:
-        print("沒有重複資料可輸出")
-        return
-
-    # 標題
-    ws.append(["群組ID", "檔案路徑", "檔案大小(KB)", "所在資料夾"])
-
-    顏色 = PatternFill(start_color="FFFFCC", end_color="FFFFCC", fill_type="solid")
-
-    群組ID = 1
-
-    for 路徑列表 in 重複資料:
-        for 檔案 in 路徑列表:
-            try:
-                大小 = os.path.getsize(檔案) // 1024
-                資料夾 = os.path.dirname(檔案)
-
-                ws.append([群組ID, 檔案, 大小, 資料夾])
-
-                # 取得剛新增的列號
-                new_row = ws.max_row
-
-                # 第4欄（所在資料夾欄位）加入超連結
-                資料夾儲存格 = ws.cell(row=new_row, column=4)
-                資料夾儲存格.hyperlink = 資料夾
-                資料夾儲存格.value = 資料夾
-                資料夾儲存格.style = "Hyperlink"
-
-                # 偶數群組加顏色
-                if 群組ID % 2 == 0:
-                    for cell in ws[ws.max_row]:
-                        cell.fill = 顏色
-
-            except Exception as e:
-                print(f"處理檔案失敗 {檔案}: {e}")
-                continue
-
-        群組ID += 1
-
-    # 自動欄寬
-    for col in ws.columns:
-        max_len = 0
-        col_letter = col[0].column_letter
-        for cell in col:
-            if cell.value:
-                max_len = max(max_len, len(str(cell.value)))
-        ws.column_dimensions[col_letter].width = max_len + 2
-
-    # 凍結標題列
-    ws.freeze_panes = "A2"
-
-    wb.save(輸出檔)
-    print(f"Excel已輸出：{輸出檔}")
-
-    # 自動開啟
-    開啟檔案(輸出檔)
-
-
-def 開啟檔案(路徑):
-    """跨平台開啟檔案"""
-    系統 = platform.system()
-
-    if 系統 == "Windows":
-        os.startfile(路徑)
-    elif 系統 == "Darwin":
-        subprocess.call(["open", 路徑])
-    else:
-        subprocess.call(["xdg-open", 路徑])
+    try:
+        if os.name == "nt":
+            os.startfile(輸出檔名)
+    except Exception:
+        pass
