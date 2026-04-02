@@ -76,7 +76,6 @@ class 主應用程式(tk.Tk):
         主框架 = ttk.Frame(self, padding=8)
         主框架.pack(fill="both", expand=True)
 
-        # 左側：只保留幫助頁
         左側框架 = ttk.Frame(主框架, width=300)
         左側框架.pack(side="left", fill="y", padx=(0, 8))
         左側框架.pack_propagate(False)
@@ -87,7 +86,6 @@ class 主應用程式(tk.Tk):
         self.幫助頁 = 幫助分頁(幫助外框, self)
         self.幫助頁.pack(fill="both", expand=True)
 
-        # 右側：主操作區
         右側框架 = ttk.Frame(主框架)
         右側框架.pack(side="left", fill="both", expand=True)
 
@@ -107,7 +105,11 @@ class 主頁面區域(ttk.Frame):
         self.路徑框架列表 = []
         self.最後掃描結果 = []
         self.項目路徑對照 = {}
+
         self.掃描中 = False
+        self.取消掃描中 = False
+        self.刪除進行中 = False
+
         self.預覽圖片物件 = None
 
         self.建立介面()
@@ -120,7 +122,6 @@ class 主頁面區域(ttk.Frame):
         上方區域 = ttk.Frame(self)
         上方區域.pack(fill="x")
 
-        # 路徑管理
         路徑管理框架 = ttk.LabelFrame(上方區域, text="📁 檔案路徑管理", style="區塊.TLabelframe")
         路徑管理框架.pack(fill="x", pady=(0, 8))
 
@@ -152,7 +153,6 @@ class 主頁面區域(ttk.Frame):
         路徑按鈕列.pack(fill="x", pady=(8, 0))
         ttk.Button(路徑按鈕列, text="➕ 新增路徑", command=self.新增路徑).pack(side="right")
 
-        # 操作區
         操作框架 = ttk.LabelFrame(上方區域, text="🛠 操作功能", style="區塊.TLabelframe")
         操作框架.pack(fill="x", pady=(0, 8))
 
@@ -161,6 +161,9 @@ class 主頁面區域(ttk.Frame):
 
         self.開始掃描按鈕 = ttk.Button(按鈕框架, text="🔍 開始掃描", command=self.開始掃描, width=14)
         self.開始掃描按鈕.pack(side="left", padx=(0, 6))
+
+        self.取消按鈕 = ttk.Button(按鈕框架, text="⛔ 取消", command=self.取消目前作業, width=10, state="disabled")
+        self.取消按鈕.pack(side="left", padx=(0, 6))
 
         self.開啟結果按鈕 = ttk.Button(按鈕框架, text="📂 開啟上次結果", command=self.開啟上次結果, width=16)
         self.開啟結果按鈕.pack(side="left", padx=(0, 6))
@@ -189,7 +192,6 @@ class 主頁面區域(ttk.Frame):
         self.進度文字標籤 = ttk.Label(進度框架, text="尚未開始掃描")
         self.進度文字標籤.pack(anchor="w")
 
-        # 中下區
         中下區域 = ttk.Panedwindow(self, orient="horizontal")
         中下區域.pack(fill="both", expand=True)
 
@@ -199,7 +201,6 @@ class 主頁面區域(ttk.Frame):
         中下區域.add(左側結果框, weight=4)
         中下區域.add(右側預覽框, weight=1)
 
-        # 結果區
         結果框架 = ttk.LabelFrame(左側結果框, text="📋 重複檔案結果", style="區塊.TLabelframe")
         結果框架.pack(fill="both", expand=True)
 
@@ -209,10 +210,13 @@ class 主頁面區域(ttk.Frame):
         self.結果摘要標籤 = ttk.Label(結果上方資訊列, text="尚未開始掃描")
         self.結果摘要標籤.pack(side="left")
 
+        self.勾選摘要標籤 = ttk.Label(結果上方資訊列, text="已勾選 0 個項目，總大小 0.00 MB")
+        self.勾選摘要標籤.pack(side="right")
+
         self.結果樹狀框架 = ttk.Frame(結果框架)
         self.結果樹狀框架.pack(fill="both", expand=True)
 
-        columns = ("選取", "類型", "檔案名稱", "完整路徑", "大小(KB)")
+        columns = ("選取", "類型", "檔案名稱", "完整路徑", "大小(MB)")
         self.tree = ttk.Treeview(
             self.結果樹狀框架,
             columns=columns,
@@ -225,14 +229,14 @@ class 主頁面區域(ttk.Frame):
         self.tree.heading("類型", text="類型")
         self.tree.heading("檔案名稱", text="檔案名稱")
         self.tree.heading("完整路徑", text="完整路徑")
-        self.tree.heading("大小(KB)", text="大小(KB)")
+        self.tree.heading("大小(MB)", text="大小(MB)")
 
         self.tree.column("#0", width=100, anchor="w", stretch=False)
         self.tree.column("選取", width=70, anchor="center", stretch=False)
         self.tree.column("類型", width=70, anchor="center", stretch=False)
         self.tree.column("檔案名稱", width=220, anchor="w")
         self.tree.column("完整路徑", width=500, anchor="w")
-        self.tree.column("大小(KB)", width=100, anchor="center", stretch=False)
+        self.tree.column("大小(MB)", width=100, anchor="center", stretch=False)
 
         self.tree_y_scroll = ttk.Scrollbar(self.結果樹狀框架, orient="vertical", command=self.tree.yview)
         self.tree_x_scroll = ttk.Scrollbar(self.結果樹狀框架, orient="horizontal", command=self.tree.xview)
@@ -252,7 +256,6 @@ class 主頁面區域(ttk.Frame):
         self.tree.bind("<Button-1>", self.點擊樹狀表格)
         self.tree.bind("<<TreeviewSelect>>", self.更新右側預覽)
 
-        # 預覽區
         預覽框架 = ttk.LabelFrame(右側預覽框, text="🖼 預覽", style="區塊.TLabelframe")
         預覽框架.pack(fill="both", expand=True)
 
@@ -266,7 +269,6 @@ class 主頁面區域(ttk.Frame):
         )
         self.預覽資訊標籤.pack(fill="x", anchor="w")
 
-        # 狀態列
         狀態框架 = ttk.Frame(self)
         狀態框架.pack(fill="x", pady=(8, 0))
 
@@ -348,10 +350,10 @@ class 主頁面區域(ttk.Frame):
             self.新增路徑()
 
     # =========================
-    # 掃描
+    # 掃描控制
     # =========================
     def 開始掃描(self):
-        if self.掃描中:
+        if self.掃描中 or self.刪除進行中:
             return
 
         有效路徑 = []
@@ -367,15 +369,26 @@ class 主頁面區域(ttk.Frame):
             return
 
         self.掃描中 = True
+        self.取消掃描中 = False
         self.設定按鈕狀態(False)
+        self.取消按鈕.config(state="normal")
         self.清空列表()
         self.最後掃描結果 = []
         self.進度條["value"] = 0
         self.進度文字標籤.config(text="準備開始掃描...")
         self.狀態標籤.config(text="掃描中，請稍候...", foreground="blue")
         self.結果摘要標籤.config(text="正在掃描資料夾...")
+        self.勾選摘要標籤.config(text="已勾選 0 個項目，總大小 0.00 MB")
 
         threading.Thread(target=self.掃描執行, args=(有效路徑,), daemon=True).start()
+
+    def 取消目前作業(self):
+        if self.掃描中:
+            self.取消掃描中 = True
+            self.狀態標籤.config(text="正在取消掃描...", foreground="orange")
+            self.進度文字標籤.config(text="正在取消掃描，請稍候...")
+        elif self.刪除進行中:
+            self.狀態標籤.config(text="刪除進行中，暫不支援中途中止", foreground="orange")
 
     def 掃描執行(self, 路徑列表):
         try:
@@ -383,6 +396,10 @@ class 主頁面區域(ttk.Frame):
 
             for 路徑 in 路徑列表:
                 for 根目錄, _, 檔案列表 in os.walk(路徑):
+                    if self.取消掃描中:
+                        self.after(0, self.掃描已取消)
+                        return
+
                     for 檔名 in 檔案列表:
                         副檔名 = os.path.splitext(檔名)[1].lower()
                         if 副檔名 in 支援副檔名集合:
@@ -399,8 +416,16 @@ class 主頁面區域(ttk.Frame):
             所有重複 = []
 
             for 路徑 in 路徑列表:
+                if self.取消掃描中:
+                    self.after(0, self.掃描已取消)
+                    return
+
                 該路徑檔案列表 = []
                 for 根目錄, _, 檔案列表 in os.walk(路徑):
+                    if self.取消掃描中:
+                        self.after(0, self.掃描已取消)
+                        return
+
                     for 檔名 in 檔案列表:
                         副檔名 = os.path.splitext(檔名)[1].lower()
                         if 副檔名 in 支援副檔名集合:
@@ -410,14 +435,27 @@ class 主頁面區域(ttk.Frame):
                 該路徑總數 = len(該路徑檔案列表)
 
                 def 單一路徑進度回呼(目前, _總數, 目前檔案):
+                    if self.取消掃描中:
+                        return
                     百分比 = ((已完成 + 目前) / 總數) * 100
                     self.after(0, self.更新掃描進度, 已完成 + 目前, 總數, 百分比, 目前檔案)
 
-                重複組 = 找出重複檔案(路徑, 進度回呼=單一路徑進度回呼)
-                if 重複組:
-                    所有重複.extend(重複組)
+                    重複組 = 找出重複檔案(
+                        路徑,
+                        進度回呼=單一路徑進度回呼,
+                        是否取消=lambda: self.取消掃描中
+                    )
 
-                已完成 += 該路徑總數
+                    if 重複組 is None:
+                        self.after(0, self.掃描已取消)
+                        return
+
+                    if self.取消掃描中:
+                        self.after(0, self.掃描已取消)
+                        return
+
+                    if 重複組:
+                        所有重複.extend(重複組)
 
             self.最後掃描結果 = 所有重複
             self.after(0, self.顯示結果, 所有重複)
@@ -436,6 +474,16 @@ class 主頁面區域(ttk.Frame):
             foreground="blue"
         )
 
+    def 掃描已取消(self):
+        self.掃描中 = False
+        self.取消掃描中 = False
+        self.設定按鈕狀態(True)
+        self.取消按鈕.config(state="disabled")
+        self.進度條["value"] = 0
+        self.狀態標籤.config(text="掃描已取消", foreground="orange")
+        self.進度文字標籤.config(text="掃描已取消")
+        self.更新結果摘要()
+        self.更新勾選摘要()
     def 顯示結果(self, 重複組):
         self.掃描結束()
 
@@ -443,6 +491,7 @@ class 主頁面區域(ttk.Frame):
             self.狀態標籤.config(text="沒有發現重複檔案", foreground="green")
             self.結果摘要標籤.config(text="本次掃描沒有發現重複檔案")
             self.進度文字標籤.config(text="掃描完成：沒有發現重複檔案")
+            self.更新結果摘要()
             return
 
         總可刪除數 = 0
@@ -459,13 +508,13 @@ class 主頁面區域(ttk.Frame):
             for 路徑 in 路徑列表[1:]:
                 正規路徑 = os.path.normpath(os.path.abspath(路徑))
                 檔名 = os.path.basename(正規路徑)
-                大小 = self.取得檔案大小KB(正規路徑)
+                大小 = self.取得檔案大小MB(正規路徑)
                 類型 = self.取得檔案類型(正規路徑)
 
                 子項目 = self.tree.insert(
                     父項目,
                     "end",
-                    values=("☐", 類型, 檔名, 正規路徑, 大小)
+                    values=("☐", 類型, 檔名, 正規路徑, f"{大小:.2f}")
                 )
 
                 self.項目路徑對照[子項目] = 正規路徑
@@ -481,10 +530,14 @@ class 主頁面區域(ttk.Frame):
         self.進度條["value"] = 100
         self.進度文字標籤.config(text="掃描完成")
         self.儲存掃描結果(重複組)
+        self.更新結果摘要()
+        self.更新勾選摘要()
 
     def 掃描結束(self):
         self.掃描中 = False
+        self.取消掃描中 = False
         self.設定按鈕狀態(True)
+        self.取消按鈕.config(state="disabled")
 
     def 顯示錯誤(self, 錯誤訊息):
         self.掃描結束()
@@ -547,13 +600,13 @@ class 主頁面區域(ttk.Frame):
             正規路徑 = os.path.normpath(os.path.abspath(路徑))
             if os.path.exists(正規路徑):
                 檔名 = os.path.basename(正規路徑)
-                大小 = self.取得檔案大小KB(正規路徑)
+                大小 = self.取得檔案大小MB(正規路徑)
                 類型 = self.取得檔案類型(正規路徑)
 
                 子項目 = self.tree.insert(
                     父項目,
                     "end",
-                    values=("☐", 類型, 檔名, 正規路徑, 大小)
+                    values=("☐", 類型, 檔名, 正規路徑, f"{大小:.2f}")
                 )
 
                 self.項目路徑對照[子項目] = 正規路徑
@@ -564,6 +617,8 @@ class 主頁面區域(ttk.Frame):
         self.進度文字標籤.config(text="已載入上次結果")
         self.狀態標籤.config(text=f"已載入上次掃描結果，共 {載入數量} 個檔案", foreground="black")
         self.結果摘要標籤.config(text=f"已載入上次掃描結果：{載入數量} 個檔案")
+        self.更新結果摘要()
+        self.更新勾選摘要()
 
     # =========================
     # Treeview 操作
@@ -587,18 +642,23 @@ class 主頁面區域(ttk.Frame):
             return
         值[0] = "☑" if 值[0] == "☐" else "☐"
         self.tree.item(項目, values=值)
+        self.更新勾選摘要()
 
     def 全部勾選(self):
-        for 項目 in self.項目路徑對照.keys():
+        for 項目 in list(self.項目路徑對照.keys()):
             值 = list(self.tree.item(項目, "values"))
-            值[0] = "☑"
-            self.tree.item(項目, values=值)
+            if 值:
+                值[0] = "☑"
+                self.tree.item(項目, values=值)
+        self.更新勾選摘要()
 
     def 全部取消勾選(self):
-        for 項目 in self.項目路徑對照.keys():
+        for 項目 in list(self.項目路徑對照.keys()):
             值 = list(self.tree.item(項目, "values"))
-            值[0] = "☐"
-            self.tree.item(項目, values=值)
+            if 值:
+                值[0] = "☐"
+                self.tree.item(項目, values=值)
+        self.更新勾選摘要()
 
     def 取得已勾選項目(self):
         已勾選 = []
@@ -625,7 +685,7 @@ class 主頁面區域(ttk.Frame):
 
         副檔名 = os.path.splitext(路徑)[1].lower()
         檔名 = os.path.basename(路徑)
-        大小 = self.取得檔案大小KB(路徑)
+        大小 = self.取得檔案大小MB(路徑)
 
         if 副檔名 in 圖片副檔名集合:
             try:
@@ -635,7 +695,7 @@ class 主頁面區域(ttk.Frame):
 
                 self.預覽圖片標籤.config(image=self.預覽圖片物件, text="")
                 self.預覽資訊標籤.config(
-                    text=f"類型：圖片\n檔名：{檔名}\n路徑：{路徑}\n大小：{大小} KB"
+                    text=f"類型：圖片\n檔名：{檔名}\n路徑：{路徑}\n大小：{大小:.2f} MB"
                 )
             except Exception as e:
                 self.預覽圖片標籤.config(image="", text="無法預覽此圖片")
@@ -645,14 +705,14 @@ class 主頁面區域(ttk.Frame):
         elif 副檔名 in 影片副檔名集合:
             self.預覽圖片標籤.config(image="", text="🎬 影片檔案\n請使用「外部開啟」預覽")
             self.預覽資訊標籤.config(
-                text=f"類型：影片\n檔名：{檔名}\n路徑：{路徑}\n大小：{大小} KB"
+                text=f"類型：影片\n檔名：{檔名}\n路徑：{路徑}\n大小：{大小:.2f} MB"
             )
             self.預覽圖片物件 = None
 
         else:
             self.預覽圖片標籤.config(image="", text="不支援預覽")
             self.預覽資訊標籤.config(
-                text=f"類型：未知\n檔名：{檔名}\n路徑：{路徑}\n大小：{大小} KB"
+                text=f"類型：未知\n檔名：{檔名}\n路徑：{路徑}\n大小：{大小:.2f} MB"
             )
             self.預覽圖片物件 = None
 
@@ -692,6 +752,9 @@ class 主頁面區域(ttk.Frame):
     # 刪除
     # =========================
     def 刪除已勾選檔案(self):
+        if self.掃描中 or self.刪除進行中:
+            return
+
         已勾選 = self.取得已勾選項目()
 
         if not 已勾選:
@@ -705,10 +768,21 @@ class 主頁面區域(ttk.Frame):
         if not 確認:
             return
 
+        self.刪除進行中 = True
+        self.設定按鈕狀態(False)
+        self.取消按鈕.config(state="disabled")
+        self.進度條["value"] = 0
+        self.進度文字標籤.config(text="準備開始刪除...")
+        self.狀態標籤.config(text="刪除中，請稍候...", foreground="blue")
+
+        threading.Thread(target=self.刪除執行, args=(已勾選,), daemon=True).start()
+
+    def 刪除執行(self, 已勾選):
         成功數 = 0
         失敗清單 = []
+        總數 = len(已勾選)
 
-        for 項目ID, 路徑 in 已勾選:
+        for 索引, (項目ID, 路徑) in enumerate(已勾選, start=1):
             try:
                 正規路徑 = os.path.normpath(os.path.abspath(路徑))
 
@@ -716,32 +790,54 @@ class 主頁面區域(ttk.Frame):
                     raise FileNotFoundError(f"找不到檔案：{正規路徑}")
 
                 send2trash(正規路徑)
-
-                if self.tree.exists(項目ID):
-                    父項目 = self.tree.parent(項目ID)
-                    self.tree.delete(項目ID)
-
-                    if 項目ID in self.項目路徑對照:
-                        del self.項目路徑對照[項目ID]
-
-                    if 父項目 and self.tree.exists(父項目):
-                        if len(self.tree.get_children(父項目)) == 0:
-                            self.tree.delete(父項目)
-
                 成功數 += 1
+
+                self.after(0, self.刪除單筆完成更新UI, 項目ID)
 
             except Exception as e:
                 失敗清單.append(f"{路徑}\n原因：{e}")
 
+            百分比 = (索引 / 總數) * 100
+            self.after(0, self.更新刪除進度, 索引, 總數, 百分比)
+
+        self.after(0, self.刪除完成, 成功數, 失敗清單)
+
+    def 更新刪除進度(self, 目前, 總數, 百分比):
+        self.進度條["value"] = 百分比
+        self.進度文字標籤.config(text=f"刪除進度：{目前}/{總數}（{百分比:.1f}%）")
+        self.狀態標籤.config(text=f"刪除中：{目前}/{總數}（{百分比:.1f}%）", foreground="blue")
+
+    def 刪除單筆完成更新UI(self, 項目ID):
+        if self.tree.exists(項目ID):
+            父項目 = self.tree.parent(項目ID)
+            self.tree.delete(項目ID)
+
+            if 項目ID in self.項目路徑對照:
+                del self.項目路徑對照[項目ID]
+
+            if 父項目 and self.tree.exists(父項目):
+                if len(self.tree.get_children(父項目)) == 0:
+                    self.tree.delete(父項目)
+
         self.更新結果摘要()
+        self.更新勾選摘要()
+
+    def 刪除完成(self, 成功數, 失敗清單):
+        self.刪除進行中 = False
+        self.設定按鈕狀態(True)
+        self.取消按鈕.config(state="disabled")
         self.清空預覽()
 
         if 失敗清單:
+            self.狀態標籤.config(text=f"刪除完成，成功 {成功數} 個，部分失敗", foreground="orange")
+            self.進度文字標籤.config(text=f"刪除完成：成功 {成功數} 個，部分失敗")
             messagebox.showwarning(
                 "部分處理失敗",
                 f"成功移到回收桶 {成功數} 個檔案。\n\n以下檔案處理失敗：\n\n" + "\n\n".join(失敗清單[:5])
             )
         else:
+            self.狀態標籤.config(text=f"刪除完成，成功 {成功數} 個", foreground="green")
+            self.進度文字標籤.config(text=f"刪除完成：成功 {成功數} 個")
             messagebox.showinfo("完成", f"已成功移到回收桶 {成功數} 個檔案")
 
     # =========================
@@ -763,17 +859,36 @@ class 主頁面區域(ttk.Frame):
     # =========================
     def 取得檔案類型(self, 路徑):
         副檔名 = os.path.splitext(路徑)[1].lower()
+
         if 副檔名 in 圖片副檔名集合:
             return "圖片"
-        if 副檔名 in 影片副檔名集合:
+        elif 副檔名 in 影片副檔名集合:
             return "影片"
-        return "未知"
+        elif 副檔名:
+            return 副檔名.replace(".", "").upper()
+        else:
+            return "無副檔名"
 
-    def 取得檔案大小KB(self, 路徑):
+    def 取得檔案大小MB(self, 路徑):
         try:
-            return round(os.path.getsize(路徑) / 1024, 1)
+            return round(os.path.getsize(路徑) / 1024 / 1024, 2)
         except Exception:
-            return 0
+            return 0.0
+
+    def 更新勾選摘要(self):
+        已勾選數量 = 0
+        已勾選總大小 = 0.0
+
+        for 項目, 路徑 in self.項目路徑對照.items():
+            值 = self.tree.item(項目, "values")
+            if 值 and 值[0] == "☑":
+                已勾選數量 += 1
+                if os.path.exists(路徑):
+                    已勾選總大小 += self.取得檔案大小MB(路徑)
+
+        self.勾選摘要標籤.config(
+            text=f"已勾選 {已勾選數量} 個項目，總大小 {已勾選總大小:.2f} MB"
+        )
 
     def 清空列表(self):
         for 項目 in self.tree.get_children():
@@ -781,22 +896,38 @@ class 主頁面區域(ttk.Frame):
 
         self.項目路徑對照.clear()
         self.結果摘要標籤.config(text="尚未開始掃描")
+        self.勾選摘要標籤.config(text="已勾選 0 個項目，總大小 0.00 MB")
         self.清空預覽()
 
     def 更新結果摘要(self):
         群組數 = 0
         檔案數 = 0
+        總大小MB = 0.0
 
         for 項目 in self.tree.get_children():
-            群組數 += 1
-            檔案數 += len(self.tree.get_children(項目))
+            子項目列表 = self.tree.get_children(項目)
+            if 子項目列表:
+                群組數 += 1
+
+            for 子項目 in 子項目列表:
+                檔案數 += 1
+                路徑 = self.項目路徑對照.get(子項目)
+                if 路徑 and os.path.exists(路徑):
+                    總大小MB += self.取得檔案大小MB(路徑)
 
         if 群組數 == 0 and 檔案數 == 0:
             self.結果摘要標籤.config(text="目前沒有結果項目")
             self.狀態標籤.config(text="列表已更新", foreground="black")
         else:
-            self.結果摘要標籤.config(text=f"目前剩餘 {群組數} 組，{檔案數} 個項目")
-            self.狀態標籤.config(text=f"目前剩餘 {群組數} 組，{檔案數} 個可處理檔案", foreground="black")
+            self.結果摘要標籤.config(
+                text=f"目前剩餘 {群組數} 組，{檔案數} 個項目，總大小 {總大小MB:.2f} MB"
+            )
+            self.狀態標籤.config(
+                text=f"目前剩餘 {群組數} 組，{檔案數} 個可處理檔案",
+                foreground="black"
+            )
+
+        self.更新勾選摘要()
 
 
 if __name__ == "__main__":
