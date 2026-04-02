@@ -5,12 +5,12 @@ import json
 import os
 import subprocess
 import platform
-
+from core.excel_export import 輸出Excel
 from PIL import Image, ImageTk
 from send2trash import send2trash
 
 from UI.help import 幫助分頁
-from core.duplicate_finder import 找出重複檔案, 輸出Excel
+from core.duplicate_finder import 找出重複檔案
 
 
 # =========================
@@ -392,77 +392,28 @@ class 主頁面區域(ttk.Frame):
 
     def 掃描執行(self, 路徑列表):
         try:
-            所有支援檔案 = []
-
-            for 路徑 in 路徑列表:
-                for 根目錄, _, 檔案列表 in os.walk(路徑):
-                    if self.取消掃描中:
-                        self.after(0, self.掃描已取消)
-                        return
-
-                    for 檔名 in 檔案列表:
-                        副檔名 = os.path.splitext(檔名)[1].lower()
-                        if 副檔名 in 支援副檔名集合:
-                            完整路徑 = os.path.normpath(os.path.abspath(os.path.join(根目錄, 檔名)))
-                            所有支援檔案.append(完整路徑)
-
-            總數 = len(所有支援檔案)
-
-            if 總數 == 0:
-                self.after(0, self.顯示結果, [])
-                return
-
-            已完成 = 0
-            所有重複 = []
-
-            for 路徑 in 路徑列表:
+            def 掃描進度回呼(目前, 總數, 目前檔案):
                 if self.取消掃描中:
-                    self.after(0, self.掃描已取消)
                     return
 
-                該路徑檔案列表 = []
-                for 根目錄, _, 檔案列表 in os.walk(路徑):
-                    if self.取消掃描中:
-                        self.after(0, self.掃描已取消)
-                        return
+                百分比 = (目前 / 總數) * 100
+                self.after(0, self.更新掃描進度, 目前, 總數, 百分比, 目前檔案)
 
-                    for 檔名 in 檔案列表:
-                        副檔名 = os.path.splitext(檔名)[1].lower()
-                        if 副檔名 in 支援副檔名集合:
-                            完整路徑 = os.path.normpath(os.path.abspath(os.path.join(根目錄, 檔名)))
-                            該路徑檔案列表.append(完整路徑)
+            所有重複 = 找出重複檔案(
+                路徑列表,
+                進度回呼=掃描進度回呼,
+                是否取消=lambda: self.取消掃描中
+            )
 
-                該路徑總數 = len(該路徑檔案列表)
-
-                def 單一路徑進度回呼(目前, _總數, 目前檔案):
-                    if self.取消掃描中:
-                        return
-                    百分比 = ((已完成 + 目前) / 總數) * 100
-                    self.after(0, self.更新掃描進度, 已完成 + 目前, 總數, 百分比, 目前檔案)
-
-                    重複組 = 找出重複檔案(
-                        路徑,
-                        進度回呼=單一路徑進度回呼,
-                        是否取消=lambda: self.取消掃描中
-                    )
-
-                    if 重複組 is None:
-                        self.after(0, self.掃描已取消)
-                        return
-
-                    if self.取消掃描中:
-                        self.after(0, self.掃描已取消)
-                        return
-
-                    if 重複組:
-                        所有重複.extend(重複組)
+            if 所有重複 is None:
+                self.after(0, self.掃描已取消)
+                return
 
             self.最後掃描結果 = 所有重複
             self.after(0, self.顯示結果, 所有重複)
 
         except Exception as e:
             self.after(0, self.顯示錯誤, str(e))
-
     def 更新掃描進度(self, 目前, 總數, 百分比, 目前檔案):
         self.進度條["value"] = 百分比
         檔名 = os.path.basename(目前檔案) if 目前檔案 else ""

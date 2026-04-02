@@ -2,126 +2,101 @@ import os
 import hashlib
 from collections import defaultdict
 
-try:
-    from openpyxl import Workbook
-except ImportError:
-    Workbook = None
 
+def 取得多個資料夾內所有檔案路徑(資料夾路徑列表, 是否取消=None):
+    檔案列表 = []
 
-圖片副檔名集合 = {
-    ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp", ".tiff"
-}
+    for 資料夾 in 資料夾路徑列表:
+        for 根目錄, _, 檔案們 in os.walk(資料夾):
+            if 是否取消 and 是否取消():
+                return None
 
-影片副檔名集合 = {
-    ".mp4", ".mov", ".avi", ".mkv", ".wmv", ".flv", ".webm", ".m4v", ".mpeg", ".mpg"
-}
+            for 檔名 in 檔案們:
+                完整路徑 = os.path.normpath(os.path.abspath(os.path.join(根目錄, 檔名)))
+                檔案列表.append(完整路徑)
 
-
-def 取得檔案類型(檔案路徑):
-    副檔名 = os.path.splitext(檔案路徑)[1].lower()
-
-    if 副檔名 in 圖片副檔名集合:
-        return "圖片"
-    elif 副檔名 in 影片副檔名集合:
-        return "影片"
-    elif 副檔名:
-        return 副檔名.replace(".", "").upper()
-    return "無副檔名"
-
-
-def 取得資料夾內所有檔案路徑(資料夾路徑):
-    檔案路徑列表 = []
-
-    for 根目錄, _, 檔案列表 in os.walk(資料夾路徑):
-        for 檔名 in 檔案列表:
-            完整路徑 = os.path.normpath(os.path.abspath(os.path.join(根目錄, 檔名)))
-            檔案路徑列表.append(完整路徑)
-
-    return 檔案路徑列表
+    return 檔案列表
 
 
 def 計算檔案雜湊值(檔案路徑, 區塊大小=1024 * 1024, 是否取消=None):
-    雜湊物件 = hashlib.md5()
+    md5 = hashlib.md5()
 
-    with open(檔案路徑, "rb") as 檔案:
+    with open(檔案路徑, "rb") as f:
         while True:
             if 是否取消 and 是否取消():
                 return None
 
-            資料 = 檔案.read(區塊大小)
-            if not 資料:
+            data = f.read(區塊大小)
+            if not data:
                 break
-            雜湊物件.update(資料)
+            md5.update(data)
 
-    return 雜湊物件.hexdigest()
+    return md5.hexdigest()
 
 
-def 找出重複檔案(資料夾路徑, 進度回呼=None, 是否取消=None):
+def 找出重複檔案(資料夾路徑列表, 進度回呼=None, 是否取消=None):
     """
     回傳：
-    - 正常完成：重複組列表
-    - 使用者取消：None
+    [
+        [檔案1, 檔案2, 檔案3],
+        [檔案A, 檔案B]
+    ]
     """
 
-    檔案路徑列表 = 取得資料夾內所有檔案路徑(資料夾路徑)
-    總數 = len(檔案路徑列表)
+    所有檔案 = 取得多個資料夾內所有檔案路徑(資料夾路徑列表, 是否取消)
+    if 所有檔案 is None:
+        return None
 
-    雜湊分組 = defaultdict(list)
+    總數 = len(所有檔案)
 
-    for 索引, 檔案路徑 in enumerate(檔案路徑列表, start=1):
+    # ===== 1️⃣ 先用「檔案大小」分組（效能關鍵）
+    大小分組 = defaultdict(list)
+
+    for 路徑 in 所有檔案:
         if 是否取消 and 是否取消():
             return None
 
         try:
-            雜湊值 = 計算檔案雜湊值(檔案路徑, 是否取消=是否取消)
+            size = os.path.getsize(路徑)
+            大小分組[size].append(路徑)
+        except:
+            continue
 
-            if 雜湊值 is None:
+    # ===== 2️⃣ 再做 hash
+    雜湊分組 = defaultdict(list)
+    已處理 = 0
+
+    for 同大小列表 in 大小分組.values():
+
+        # 只有一個 → 不可能重複
+        if len(同大小列表) < 2:
+            已處理 += len(同大小列表)
+            continue
+
+        for 路徑 in 同大小列表:
+            if 是否取消 and 是否取消():
                 return None
 
-            雜湊分組[雜湊值].append(檔案路徑)
-
-        except Exception:
-            pass
-
-        if 進度回呼:
-            進度回呼(索引, 總數, 檔案路徑)
-
-    重複組列表 = []
-
-    for 路徑列表 in 雜湊分組.values():
-        if len(路徑列表) > 1:
-            重複組列表.append(路徑列表)
-
-    return 重複組列表
-
-
-def 輸出Excel(重複組列表, 輸出檔名="重複檔案掃描結果.xlsx"):
-    if Workbook is None:
-        raise ImportError("請先安裝 openpyxl：pip install openpyxl")
-
-    工作簿 = Workbook()
-    工作表 = 工作簿.active
-    工作表.title = "重複檔案結果"
-
-    工作表.append(["群組", "檔案類型", "是否保留", "檔案名稱", "完整路徑", "大小(MB)"])
-
-    for 群組索引, 路徑列表 in enumerate(重複組列表, start=1):
-        for 檔案索引, 路徑 in enumerate(路徑列表):
-            是否保留 = "保留" if 檔案索引 == 0 else "可刪除"
-            檔案類型 = 取得檔案類型(路徑)
-            檔名 = os.path.basename(路徑)
-
             try:
-                大小MB = round(os.path.getsize(路徑) / 1024 / 1024, 2)
-            except Exception:
-                大小MB = 0.0
+                h = 計算檔案雜湊值(路徑, 是否取消=是否取消)
+                if h is None:
+                    return None
 
-            工作表.append([群組索引, 檔案類型, 是否保留, 檔名, 路徑, 大小MB])
+                雜湊分組[h].append(路徑)
 
-    工作簿.save(輸出檔名)
+            except:
+                pass
 
-    try:
-        if os.name == "nt":
-            os.startfile(輸出檔名)
-    except Exception:
-        pass
+            已處理 += 1
+
+            if 進度回呼:
+                進度回呼(已處理, 總數, 路徑)
+
+    # ===== 3️⃣ 整理結果
+    結果 = []
+
+    for group in 雜湊分組.values():
+        if len(group) > 1:
+            結果.append(group)
+
+    return 結果
