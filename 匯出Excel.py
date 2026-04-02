@@ -27,6 +27,15 @@ def 輸出Excel(重複資料, 輸出檔="重複檔案.xlsx"):
 
                 ws.append([群組ID, 檔案, 大小, 資料夾])
 
+                # 取得剛新增的列號
+                new_row = ws.max_row
+
+                # 第4欄（所在資料夾欄位）加入超連結
+                資料夾儲存格 = ws.cell(row=new_row, column=4)
+                資料夾儲存格.hyperlink = 資料夾
+                資料夾儲存格.value = 資料夾  # 顯示文字為資料夾路徑
+                資料夾儲存格.style = "Hyperlink"  # 套用超連結樣式
+
                 # 偶數群組加顏色
                 if 群組ID % 2 == 0:
                     for cell in ws[ws.max_row]:
