@@ -1,6 +1,6 @@
 from 檔案掃描 import 掃描資料夾
 from 重複比對 import 找出重複檔案
-from 匯出Excel import 輸出Excel
+from core.excel_export import 輸出Excel
 from tkinter import filedialog, Tk
 from 自動更新 import 檢查更新
 def 顯示進度(目前, 總數):
