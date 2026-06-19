@@ -6,12 +6,13 @@ import os
 import mimetypes
 import subprocess
 import platform
+from datetime import datetime
 from core.excel_export import 輸出Excel
 from PIL import Image, ImageTk
 from send2trash import send2trash
 
 from UI.settings import 設定分頁
-from core.duplicate_finder import 找出重複檔案
+from core.duplicate_finder import 找出重複檔案, 找出空資料夾
 from core.config import 讀取設定
 
 
@@ -94,12 +95,18 @@ class 主應用程式(tk.Tk):
         主框架.add(左側框架, weight=1)
         主框架.add(右側框架, weight=4)
 
-        設定外框 = ttk.LabelFrame(左側框架, text="設定", style="區塊.TLabelframe")
-        設定外框.pack(fill="both", expand=True)
-        self.設定頁 = 設定分頁(設定外框, self)
+        self.左側分頁 = ttk.Notebook(左側框架)
+        self.左側分頁.pack(fill="both", expand=True)
+
+        路徑分頁 = ttk.Frame(self.左側分頁)
+        設定分頁框架 = ttk.Frame(self.左側分頁)
+        self.左側分頁.add(路徑分頁, text="檔案路徑")
+        self.左側分頁.add(設定分頁框架, text="設定")
+
+        self.設定頁 = 設定分頁(設定分頁框架, self)
         self.設定頁.pack(fill="both", expand=True)
 
-        self.主頁面 = 主頁面區域(右側框架)
+        self.主頁面 = 主頁面區域(右側框架, 路徑分頁)
         self.主頁面.pack(fill="both", expand=True)
 
 
@@ -107,14 +114,17 @@ class 主應用程式(tk.Tk):
 # 主頁面區域
 # =========================
 class 主頁面區域(ttk.Frame):
-    def __init__(self, parent):
+    def __init__(self, parent, 路徑父容器=None):
         super().__init__(parent)
 
         self.parent = parent
+        self.路徑父容器 = 路徑父容器
         self.資料夾路徑列表 = []
         self.路徑框架列表 = []
         self.最後掃描結果 = []
+        self.最後空資料夾結果 = []
         self.項目路徑對照 = {}
+        self.不可勾選項目 = set()
 
         self.掃描中 = False
         self.取消掃描中 = False
@@ -130,7 +140,12 @@ class 主頁面區域(ttk.Frame):
         return {
             "允許刪除重複檔案": 設定.get("允許刪除重複檔案", False),
             "Excel輸出檔名": 設定.get("Excel輸出檔名", "重複檔案.xlsx"),
+            "Excel輸出資料夾": 設定.get("Excel輸出資料夾", os.getcwd()),
+            "Excel自動命名": 設定.get("Excel自動命名", False),
+            "Excel掃描後自動匯出": 設定.get("Excel掃描後自動匯出", False),
             "掃描模式": 設定.get("掃描模式", "完整"),
+            "掃描空資料夾": 設定.get("掃描空資料夾", False),
+            "允許勾選保留項目": 設定.get("允許勾選保留項目", False),
             "啟用忽略掃描路徑": 設定.get("啟用忽略掃描路徑", True),
             "忽略掃描路徑": [
                 os.path.normpath(os.path.abspath(路徑))
@@ -147,41 +162,7 @@ class 主頁面區域(ttk.Frame):
         上方區域.pack(fill="x")
         self.bind("<Configure>", self.更新自適應尺寸)
 
-        路徑管理框架 = ttk.LabelFrame(上方區域, text="📁 檔案路徑管理", style="區塊.TLabelframe")
-        路徑管理框架.pack(fill="x", pady=(0, 8))
-
-        路徑說明 = ttk.Label(
-            路徑管理框架,
-            text="可同時加入多個資料夾，掃描時會依序檢查所有類型檔案。"
-        )
-        路徑說明.pack(anchor="w", pady=(0, 8))
-
-        路徑清單外框 = ttk.Frame(路徑管理框架)
-        路徑清單外框.pack(fill="x")
-
-        self.路徑畫布 = tk.Canvas(路徑清單外框, height=110, highlightthickness=0)
-        self.路徑滾動條 = ttk.Scrollbar(路徑清單外框, orient="vertical", command=self.路徑畫布.yview)
-        self.路徑畫布.configure(yscrollcommand=self.路徑滾動條.set)
-
-        self.路徑畫布.pack(side="left", fill="both", expand=True)
-        self.路徑滾動條.pack(side="right", fill="y")
-
-        self.路徑內部框架 = ttk.Frame(self.路徑畫布)
-        self.路徑內部視窗 = self.路徑畫布.create_window((0, 0), window=self.路徑內部框架, anchor="nw")
-
-        self.路徑內部框架.bind(
-            "<Configure>",
-            lambda e: self.路徑畫布.configure(scrollregion=self.路徑畫布.bbox("all"))
-        )
-        self.路徑畫布.bind(
-            "<Configure>",
-            lambda e: self.路徑畫布.itemconfigure(self.路徑內部視窗, width=e.width)
-        )
-
-        路徑按鈕列 = ttk.Frame(路徑管理框架)
-        路徑按鈕列.pack(fill="x", pady=(8, 0))
-        ttk.Button(路徑按鈕列, text="➕ 新增路徑", command=self.新增路徑).pack(side="right")
-        ttk.Button(路徑按鈕列, text="批次加入", command=self.加入多個路徑).pack(side="right", padx=(0, 6))
+        self.建立路徑管理(self.路徑父容器 or 上方區域)
 
         操作框架 = ttk.LabelFrame(上方區域, text="🛠 操作功能", style="區塊.TLabelframe")
         操作框架.pack(fill="x", pady=(0, 8))
@@ -375,6 +356,45 @@ class 主頁面區域(ttk.Frame):
         預覽換行寬度 = max(220, min(520, int(寬度 * 0.32)))
         self.預覽標題標籤.configure(wraplength=預覽換行寬度)
 
+    def 建立路徑管理(self, parent):
+        路徑管理框架 = ttk.LabelFrame(parent, text="檔案路徑管理", style="區塊.TLabelframe")
+        路徑管理框架.pack(fill="both", expand=True, padx=6, pady=6)
+
+        路徑說明 = ttk.Label(
+            路徑管理框架,
+            text="加入要掃描的資料夾。"
+        )
+        路徑說明.pack(anchor="w", pady=(0, 8))
+
+        路徑清單外框 = ttk.Frame(路徑管理框架)
+        路徑清單外框.pack(fill="both", expand=True)
+
+        self.路徑畫布 = tk.Canvas(路徑清單外框, height=160, highlightthickness=0)
+        self.路徑滾動條 = ttk.Scrollbar(路徑清單外框, orient="vertical", command=self.路徑畫布.yview)
+        self.路徑畫布.configure(yscrollcommand=self.路徑滾動條.set)
+
+        self.路徑畫布.pack(side="left", fill="both", expand=True)
+        self.路徑滾動條.pack(side="right", fill="y")
+
+        self.路徑內部框架 = ttk.Frame(self.路徑畫布)
+        self.路徑內部視窗 = self.路徑畫布.create_window((0, 0), window=self.路徑內部框架, anchor="nw")
+
+        self.路徑內部框架.bind(
+            "<Configure>",
+            lambda e: self.路徑畫布.configure(scrollregion=self.路徑畫布.bbox("all"))
+        )
+        self.路徑畫布.bind(
+            "<Configure>",
+            lambda e: self.路徑畫布.itemconfigure(self.路徑內部視窗, width=e.width)
+        )
+
+        路徑按鈕列 = ttk.Frame(路徑管理框架)
+        路徑按鈕列.pack(fill="x", pady=(8, 0))
+        路徑按鈕列.columnconfigure(0, weight=1)
+        路徑按鈕列.columnconfigure(1, weight=1)
+        ttk.Button(路徑按鈕列, text="新增路徑", command=self.新增路徑).grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        ttk.Button(路徑按鈕列, text="批次加入", command=self.加入多個路徑).grid(row=0, column=1, sticky="ew", padx=(4, 0))
+
     # =========================
     # 路徑管理
     # =========================
@@ -507,6 +527,7 @@ class 主頁面區域(ttk.Frame):
         self.取消按鈕.config(state="normal")
         self.清空列表()
         self.最後掃描結果 = []
+        self.最後空資料夾結果 = []
         self.進度條["value"] = 0
         self.進度文字標籤.config(text="準備開始掃描...")
         self.狀態標籤.config(text="掃描中，請稍候...", foreground="blue")
@@ -518,7 +539,8 @@ class 主頁面區域(ttk.Frame):
             args=(
                 有效路徑,
                 設定["掃描模式"],
-                設定["忽略掃描路徑"] if 設定["啟用忽略掃描路徑"] else []
+                設定["忽略掃描路徑"] if 設定["啟用忽略掃描路徑"] else [],
+                設定["掃描空資料夾"]
             ),
             daemon=True
         ).start()
@@ -531,7 +553,7 @@ class 主頁面區域(ttk.Frame):
         elif self.刪除進行中:
             self.狀態標籤.config(text="刪除進行中，暫不支援中途中止", foreground="orange")
 
-    def 掃描執行(self, 路徑列表, 掃描模式, 忽略路徑列表):
+    def 掃描執行(self, 路徑列表, 掃描模式, 忽略路徑列表, 是否掃描空資料夾):
         try:
             def 掃描進度回呼(目前, 總數, 目前檔案):
                 if self.取消掃描中:
@@ -552,8 +574,20 @@ class 主頁面區域(ttk.Frame):
                 self.after(0, self.掃描已取消)
                 return
 
+            空資料夾列表 = []
+            if 是否掃描空資料夾:
+                空資料夾列表 = 找出空資料夾(
+                    路徑列表,
+                    是否取消=lambda: self.取消掃描中,
+                    忽略路徑列表=忽略路徑列表
+                )
+                if 空資料夾列表 is None:
+                    self.after(0, self.掃描已取消)
+                    return
+
             self.最後掃描結果 = 所有重複
-            self.after(0, self.顯示結果, 所有重複)
+            self.最後空資料夾結果 = 空資料夾列表
+            self.after(0, self.顯示結果, 所有重複, 空資料夾列表)
 
         except Exception as e:
             self.after(0, self.顯示錯誤, str(e))
@@ -578,10 +612,11 @@ class 主頁面區域(ttk.Frame):
         self.進度文字標籤.config(text="掃描已取消")
         self.更新結果摘要()
         self.更新勾選摘要()
-    def 顯示結果(self, 重複組):
+    def 顯示結果(self, 重複組, 空資料夾列表=None):
         self.掃描結束()
+        空資料夾列表 = 空資料夾列表 or []
 
-        if not 重複組:
+        if not 重複組 and not 空資料夾列表:
             self.狀態標籤.config(text="沒有發現重複檔案", foreground="green")
             self.結果摘要標籤.config(text="本次掃描沒有發現重複檔案")
             self.進度條["value"] = 100
@@ -592,41 +627,24 @@ class 主頁面區域(ttk.Frame):
         總可刪除數 = 0
 
         for 索引, 路徑列表 in enumerate(重複組, start=1):
-            父項目 = self.tree.insert(
-                "",
-                "end",
-                text=f"群組 {索引}",
-                open=True,
-                values=("", "", "", "保留第 1 個，以下是可刪除項目", "")
-            )
+            總可刪除數 += self.插入結果群組(索引, 路徑列表)
 
-            for 路徑 in 路徑列表[1:]:
-                正規路徑 = os.path.normpath(os.path.abspath(路徑))
-                檔名 = os.path.basename(正規路徑)
-                大小 = self.取得檔案大小MB(正規路徑)
-                類型 = self.取得檔案類型(正規路徑)
-
-                子項目 = self.tree.insert(
-                    父項目,
-                    "end",
-                    values=("☐", 類型, 檔名, 正規路徑, f"{大小:.2f}")
-                )
-
-                self.項目路徑對照[子項目] = 正規路徑
-                總可刪除數 += 1
+        if 空資料夾列表:
+            總可刪除數 += self.插入空資料夾群組(空資料夾列表)
 
         self.狀態標籤.config(
-            text=f"找到 {len(重複組)} 組重複，共 {總可刪除數} 個可刪除檔案",
+            text=f"找到 {len(重複組)} 組重複、{len(空資料夾列表)} 個空資料夾，共 {總可刪除數} 個可處理項目",
             foreground="black"
         )
         self.結果摘要標籤.config(
-            text=f"掃描完成：共 {len(重複組)} 組重複，{總可刪除數} 個可刪除項目"
+            text=f"掃描完成：{len(重複組)} 組重複，{len(空資料夾列表)} 個空資料夾，{總可刪除數} 個可處理項目"
         )
         self.進度條["value"] = 100
         self.進度文字標籤.config(text="掃描完成")
         self.儲存掃描結果(重複組)
         self.更新結果摘要()
         self.更新勾選摘要()
+        self.掃描完成自動匯出Excel()
 
     def 掃描結束(self):
         self.掃描中 = False
@@ -655,14 +673,21 @@ class 主頁面區域(ttk.Frame):
     # 儲存 / 開啟結果
     # =========================
     def 儲存掃描結果(self, 重複組):
-        可刪除路徑 = []
-        for 組 in 重複組:
-            if len(組) > 1:
-                for 路徑 in 組[1:]:
-                    可刪除路徑.append(os.path.normpath(os.path.abspath(路徑)))
+        掃描結果 = {
+            "version": 2,
+            "groups": [
+                [os.path.normpath(os.path.abspath(路徑)) for 路徑 in 組]
+                for 組 in 重複組
+                if len(組) > 1
+            ],
+            "empty_folders": [
+                os.path.normpath(os.path.abspath(路徑))
+                for 路徑 in self.最後空資料夾結果
+            ]
+        }
 
         with open("last_scan_result.json", "w", encoding="utf-8") as f:
-            json.dump(可刪除路徑, f, ensure_ascii=False, indent=4)
+            json.dump(掃描結果, f, ensure_ascii=False, indent=4)
 
     def 開啟上次結果(self):
         if not os.path.exists("last_scan_result.json"):
@@ -671,49 +696,129 @@ class 主頁面區域(ttk.Frame):
 
         try:
             with open("last_scan_result.json", "r", encoding="utf-8") as f:
-                路徑列表 = json.load(f)
+                掃描結果資料 = json.load(f)
         except Exception as e:
             messagebox.showerror("錯誤", f"讀取上次結果失敗：{e}")
             return
 
-        if not 路徑列表:
+        重複組 = self.解析上次掃描結果(掃描結果資料)
+        空資料夾列表 = self.解析上次空資料夾結果(掃描結果資料)
+
+        if not 重複組 and not 空資料夾列表:
             messagebox.showinfo("提示", "上一次掃描結果為空")
             return
 
         self.清空列表()
 
-        父項目 = self.tree.insert(
-            "",
-            "end",
-            text="上次結果",
-            open=True,
-            values=("", "", "", "以下為上次掃描留下的可刪除項目", "")
-        )
-
         載入數量 = 0
-        for 路徑 in 路徑列表:
-            正規路徑 = os.path.normpath(os.path.abspath(路徑))
-            if os.path.exists(正規路徑):
-                檔名 = os.path.basename(正規路徑)
-                大小 = self.取得檔案大小MB(正規路徑)
-                類型 = self.取得檔案類型(正規路徑)
-
-                子項目 = self.tree.insert(
-                    父項目,
-                    "end",
-                    values=("☐", 類型, 檔名, 正規路徑, f"{大小:.2f}")
-                )
-
-                self.項目路徑對照[子項目] = 正規路徑
-                載入數量 += 1
+        for 索引, 路徑列表 in enumerate(重複組, start=1):
+            載入數量 += self.插入結果群組(索引, 路徑列表)
+        if 空資料夾列表:
+            載入數量 += self.插入空資料夾群組(空資料夾列表)
 
         self.清空預覽()
         self.進度條["value"] = 0
         self.進度文字標籤.config(text="已載入上次結果")
-        self.狀態標籤.config(text=f"已載入上次掃描結果，共 {載入數量} 個檔案", foreground="black")
-        self.結果摘要標籤.config(text=f"已載入上次掃描結果：{載入數量} 個檔案")
+        self.狀態標籤.config(text=f"已載入上次掃描結果，共 {載入數量} 個可處理項目", foreground="black")
+        self.結果摘要標籤.config(text=f"已載入上次掃描結果：{載入數量} 個可處理項目")
         self.更新結果摘要()
         self.更新勾選摘要()
+
+    def 解析上次掃描結果(self, 掃描結果資料):
+        if isinstance(掃描結果資料, dict):
+            groups = 掃描結果資料.get("groups", [])
+            return [
+                [os.path.normpath(os.path.abspath(路徑)) for 路徑 in group if 路徑]
+                for group in groups
+                if isinstance(group, list) and len(group) > 1
+            ]
+
+        if isinstance(掃描結果資料, list):
+            return [[os.path.normpath(os.path.abspath(路徑)) for 路徑 in 掃描結果資料 if 路徑]]
+
+        return []
+
+    def 解析上次空資料夾結果(self, 掃描結果資料):
+        if isinstance(掃描結果資料, dict):
+            return [
+                os.path.normpath(os.path.abspath(路徑))
+                for 路徑 in 掃描結果資料.get("empty_folders", [])
+                if 路徑
+            ]
+        return []
+
+    def 插入結果群組(self, 索引, 路徑列表):
+        允許勾選保留項目 = self.取得設定()["允許勾選保留項目"]
+        父項目 = self.tree.insert(
+            "",
+            "end",
+            text=f"群組 {索引}",
+            open=True,
+            values=("", "", "", "第 1 個為預設保留項目", "")
+        )
+
+        插入數量 = 0
+        for 項目索引, 路徑 in enumerate(路徑列表):
+            正規路徑 = os.path.normpath(os.path.abspath(路徑))
+            if not os.path.exists(正規路徑):
+                continue
+
+            檔名 = os.path.basename(正規路徑)
+            大小 = self.取得檔案大小MB(正規路徑)
+            類型 = self.取得檔案類型(正規路徑)
+            是保留項目 = 項目索引 == 0
+            勾選文字 = "☐" if (not 是保留項目 or 允許勾選保留項目) else "保留"
+
+            子項目 = self.tree.insert(
+                父項目,
+                "end",
+                values=(勾選文字, 類型, 檔名, 正規路徑, f"{大小:.2f}")
+            )
+
+            self.項目路徑對照[子項目] = 正規路徑
+            if 是保留項目 and not 允許勾選保留項目:
+                self.不可勾選項目.add(子項目)
+            插入數量 += 1
+
+        可處理數量 = 插入數量 if 允許勾選保留項目 else max(插入數量 - 1, 0)
+
+        if 插入數量 < 2 and self.tree.exists(父項目):
+            self.tree.delete(父項目)
+            for 項目 in list(self.不可勾選項目):
+                if not self.tree.exists(項目):
+                    self.不可勾選項目.discard(項目)
+            return 0
+
+        return 可處理數量
+
+    def 插入空資料夾群組(self, 空資料夾列表):
+        父項目 = self.tree.insert(
+            "",
+            "end",
+            text="空資料夾",
+            open=True,
+            values=("", "", "", "以下是掃描到的空資料夾", "")
+        )
+
+        插入數量 = 0
+        for 路徑 in 空資料夾列表:
+            正規路徑 = os.path.normpath(os.path.abspath(路徑))
+            if not os.path.isdir(正規路徑):
+                continue
+
+            子項目 = self.tree.insert(
+                父項目,
+                "end",
+                values=("☐", "資料夾", os.path.basename(正規路徑), 正規路徑, "0.00")
+            )
+
+            self.項目路徑對照[子項目] = 正規路徑
+            插入數量 += 1
+
+        if 插入數量 == 0 and self.tree.exists(父項目):
+            self.tree.delete(父項目)
+
+        return 插入數量
 
     # =========================
     # Treeview 操作
@@ -728,6 +833,12 @@ class 主頁面區域(ttk.Frame):
 
         if 區域 == "cell" and 欄位 == "#1":
             if 項目 in self.項目路徑對照:
+                if 項目 in self.不可勾選項目:
+                    messagebox.showinfo(
+                        "保留項目不可勾選",
+                        "此項目是每組第 1 個預設保留檔案。\n如需勾選，請到設定開啟「允許勾選每組第 1 個檔案」。"
+                    )
+                    return "break"
                 self.切換勾選狀態(項目)
                 return "break"
 
@@ -741,6 +852,8 @@ class 主頁面區域(ttk.Frame):
 
     def 全部勾選(self):
         for 項目 in list(self.項目路徑對照.keys()):
+            if 項目 in self.不可勾選項目:
+                continue
             值 = list(self.tree.item(項目, "values"))
             if 值:
                 值[0] = "☑"
@@ -1044,15 +1157,50 @@ class 主頁面區域(ttk.Frame):
             return
 
         try:
-            輸出Excel(self.最後掃描結果, self.取得設定()["Excel輸出檔名"])
-            messagebox.showinfo("成功", "Excel 已輸出並自動開啟")
+            輸出路徑 = self.取得Excel輸出路徑()
+            輸出Excel(self.最後掃描結果, 輸出路徑, 自動開啟=True)
+            messagebox.showinfo("成功", f"Excel 已輸出並自動開啟：\n{輸出路徑}")
         except Exception as e:
             messagebox.showerror("錯誤", f"匯出失敗：{e}")
+
+    def 掃描完成自動匯出Excel(self):
+        設定 = self.取得設定()
+        if not 設定["Excel掃描後自動匯出"] or not self.最後掃描結果:
+            return
+
+        try:
+            輸出路徑 = self.取得Excel輸出路徑()
+            輸出Excel(self.最後掃描結果, 輸出路徑, 自動開啟=False)
+            self.狀態標籤.config(text=f"掃描完成，Excel 已自動匯出：{輸出路徑}", foreground="green")
+        except Exception as e:
+            self.狀態標籤.config(text="掃描完成，但 Excel 自動匯出失敗", foreground="orange")
+            messagebox.showwarning("Excel 自動匯出失敗", str(e))
+
+    def 取得Excel輸出路徑(self):
+        設定 = self.取得設定()
+        輸出資料夾 = 設定["Excel輸出資料夾"].strip() or os.getcwd()
+        輸出資料夾 = os.path.normpath(os.path.abspath(輸出資料夾))
+
+        if not os.path.isdir(輸出資料夾):
+            raise FileNotFoundError(f"Excel 輸出資料夾不存在：{輸出資料夾}")
+
+        if 設定["Excel自動命名"]:
+            時間文字 = datetime.now().strftime("%Y%m%d_%H%M%S")
+            檔名 = f"重複檔案_{時間文字}.xlsx"
+        else:
+            檔名 = 設定["Excel輸出檔名"].strip() or "重複檔案.xlsx"
+            if not 檔名.lower().endswith(".xlsx"):
+                檔名 += ".xlsx"
+
+        return os.path.join(輸出資料夾, 檔名)
 
     # =========================
     # 輔助
     # =========================
     def 取得檔案類型(self, 路徑):
+        if os.path.isdir(路徑):
+            return "資料夾"
+
         副檔名 = os.path.splitext(路徑)[1].lower()
 
         if 副檔名 in 圖片副檔名集合:
@@ -1080,6 +1228,8 @@ class 主頁面區域(ttk.Frame):
 
     def 取得檔案大小MB(self, 路徑):
         try:
+            if os.path.isdir(路徑):
+                return 0.0
             return round(os.path.getsize(路徑) / 1024 / 1024, 2)
         except Exception:
             return 0.0
@@ -1104,6 +1254,7 @@ class 主頁面區域(ttk.Frame):
             self.tree.delete(項目)
 
         self.項目路徑對照.clear()
+        self.不可勾選項目.clear()
         self.結果摘要標籤.config(text="尚未開始掃描")
         self.勾選摘要標籤.config(text="已勾選 0 個項目，總大小 0.00 MB")
         self.清空預覽()

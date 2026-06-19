@@ -54,6 +54,30 @@ def 取得多個資料夾內所有檔案路徑(資料夾路徑列表, 允許副�
     return 檔案列表
 
 
+def 找出空資料夾(資料夾路徑列表, 是否取消=None, 忽略路徑列表=None):
+    空資料夾列表 = []
+    忽略路徑列表 = [正規化路徑(路徑) for 路徑 in (忽略路徑列表 or []) if 路徑]
+
+    for 資料夾 in 資料夾路徑列表:
+        for 根目錄, 子目錄們, 檔案們 in os.walk(資料夾, topdown=False):
+            if 是否取消 and 是否取消():
+                return None
+
+            if 是否在忽略路徑內(根目錄, 忽略路徑列表):
+                continue
+
+            可見子目錄 = [
+                os.path.join(根目錄, 子目錄)
+                for 子目錄 in 子目錄們
+                if not 是否在忽略路徑內(os.path.join(根目錄, 子目錄), 忽略路徑列表)
+            ]
+
+            if not 檔案們 and not 可見子目錄:
+                空資料夾列表.append(os.path.normpath(os.path.abspath(根目錄)))
+
+    return 空資料夾列表
+
+
 def 計算檔案雜湊值(檔案路徑, 區塊大小=1024 * 1024, 是否取消=None, 掃描模式="完整"):
     md5 = hashlib.md5()
     檔案大小 = os.path.getsize(檔案路徑)

@@ -13,7 +13,12 @@ class 設定分頁(ttk.Frame):
         設定 = 讀取設定()
         self.允許刪除 = tk.BooleanVar(value=設定.get("允許刪除重複檔案", False))
         self.輸出檔名 = tk.StringVar(value=設定.get("Excel輸出檔名", "重複檔案.xlsx"))
+        self.輸出資料夾 = tk.StringVar(value=設定.get("Excel輸出資料夾", os.getcwd()))
+        self.Excel自動命名 = tk.BooleanVar(value=設定.get("Excel自動命名", False))
+        self.Excel掃描後自動匯出 = tk.BooleanVar(value=設定.get("Excel掃描後自動匯出", False))
         self.掃描模式 = tk.StringVar(value=設定.get("掃描模式", "完整"))
+        self.掃描空資料夾 = tk.BooleanVar(value=設定.get("掃描空資料夾", False))
+        self.允許勾選保留項目 = tk.BooleanVar(value=設定.get("允許勾選保留項目", False))
         self.啟用忽略路徑 = tk.BooleanVar(value=設定.get("啟用忽略掃描路徑", True))
         self.忽略路徑列表 = [
             os.path.normpath(os.path.abspath(路徑))
@@ -22,7 +27,7 @@ class 設定分頁(ttk.Frame):
         ]
 
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(7, weight=1)
+        self.rowconfigure(13, weight=1)
 
         ttk.Label(self, text="應用程式設定", font=("Microsoft JhengHei UI", 13, "bold")).grid(
             row=0, column=0, sticky="w", padx=10, pady=(10, 12)
@@ -34,25 +39,65 @@ class 設定分頁(ttk.Frame):
             variable=self.允許刪除
         ).grid(row=1, column=0, sticky="w", padx=10, pady=(0, 10))
 
-        ttk.Label(self, text="Excel 輸出檔名").grid(row=2, column=0, sticky="w", padx=10)
-        ttk.Entry(self, textvariable=self.輸出檔名).grid(row=3, column=0, sticky="ew", padx=10, pady=(2, 8))
+        ttk.Label(self, text="Excel 輸出資料夾").grid(row=2, column=0, sticky="w", padx=10)
+        Excel資料夾列 = ttk.Frame(self)
+        Excel資料夾列.grid(row=3, column=0, sticky="ew", padx=10, pady=(2, 8))
+        Excel資料夾列.columnconfigure(0, weight=1)
+        ttk.Entry(Excel資料夾列, textvariable=self.輸出資料夾).grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        ttk.Button(Excel資料夾列, text="瀏覽", command=self.選擇Excel輸出資料夾).grid(row=0, column=1)
 
-        ttk.Label(self, text="掃描模式").grid(row=4, column=0, sticky="w", padx=10)
+        ttk.Checkbutton(
+            self,
+            text="Excel 檔案自動命名",
+            variable=self.Excel自動命名,
+            command=self.自動儲存
+        ).grid(row=4, column=0, sticky="w", padx=10, pady=(0, 6))
+
+        ttk.Checkbutton(
+            self,
+            text="掃描完成後自動匯出 Excel",
+            variable=self.Excel掃描後自動匯出,
+            command=self.自動儲存
+        ).grid(row=5, column=0, sticky="w", padx=10, pady=(0, 6))
+
+        ttk.Label(self, text="Excel 固定檔名").grid(row=6, column=0, sticky="w", padx=10)
+        self.輸出檔名輸入框 = ttk.Entry(self, textvariable=self.輸出檔名)
+        self.輸出檔名輸入框.grid(row=7, column=0, sticky="ew", padx=10, pady=(2, 8))
+        self.輸出檔名輸入框.bind("<FocusOut>", lambda e: self.自動儲存())
+        self.輸出檔名輸入框.bind("<Return>", lambda e: self.自動儲存())
+
+        ttk.Label(self, text="掃描模式").grid(row=8, column=0, sticky="w", padx=10)
         ttk.Combobox(
             self,
             textvariable=self.掃描模式,
             values=["完整", "快速"],
             state="readonly"
-        ).grid(row=5, column=0, sticky="ew", padx=10, pady=(2, 10))
+        ).grid(row=9, column=0, sticky="ew", padx=10, pady=(2, 10))
+        self.掃描模式.trace_add("write", lambda *_: self.自動儲存())
+
+        ttk.Checkbutton(
+            self,
+            text="掃描空資料夾",
+            variable=self.掃描空資料夾,
+            command=self.自動儲存
+        ).grid(row=10, column=0, sticky="w", padx=10, pady=(2, 6))
+
+        ttk.Checkbutton(
+            self,
+            text="允許勾選每組第 1 個檔案",
+            variable=self.允許勾選保留項目,
+            command=self.自動儲存
+        ).grid(row=11, column=0, sticky="w", padx=10, pady=(2, 6))
 
         ttk.Checkbutton(
             self,
             text="啟用忽略掃描路徑",
-            variable=self.啟用忽略路徑
-        ).grid(row=6, column=0, sticky="w", padx=10, pady=(2, 6))
+            variable=self.啟用忽略路徑,
+            command=self.自動儲存
+        ).grid(row=12, column=0, sticky="w", padx=10, pady=(2, 6))
 
         忽略框架 = ttk.LabelFrame(self, text="忽略掃描路徑")
-        忽略框架.grid(row=7, column=0, sticky="nsew", padx=10, pady=(0, 10))
+        忽略框架.grid(row=13, column=0, sticky="nsew", padx=10, pady=(0, 10))
         忽略框架.columnconfigure(0, weight=1)
         忽略框架.rowconfigure(0, weight=1)
 
@@ -70,8 +115,14 @@ class 設定分頁(ttk.Frame):
         ttk.Button(忽略按鈕列, text="移除", command=self.移除忽略路徑).grid(row=0, column=1, sticky="ew", padx=4)
         ttk.Button(忽略按鈕列, text="清空", command=self.清空忽略路徑).grid(row=0, column=2, sticky="ew", padx=(4, 0))
 
-        ttk.Button(self, text="儲存設定", command=self.儲存).grid(row=8, column=0, sticky="ew", padx=10, pady=(0, 10))
+        ttk.Button(self, text="儲存設定", command=self.儲存).grid(row=14, column=0, sticky="ew", padx=10, pady=(0, 10))
         self.刷新忽略清單()
+
+    def 選擇Excel輸出資料夾(self):
+        路徑 = filedialog.askdirectory(title="選擇 Excel 輸出資料夾")
+        if 路徑:
+            self.輸出資料夾.set(os.path.normpath(os.path.abspath(路徑)))
+            self.自動儲存()
 
     def 刷新忽略清單(self):
         self.忽略清單.delete(0, "end")
@@ -93,6 +144,7 @@ class 設定分頁(ttk.Frame):
                 break
 
         self.刷新忽略清單()
+        self.自動儲存()
 
     def 移除忽略路徑(self):
         選取索引 = list(self.忽略清單.curselection())
@@ -103,6 +155,7 @@ class 設定分頁(ttk.Frame):
         for 索引 in reversed(選取索引):
             del self.忽略路徑列表[索引]
         self.刷新忽略清單()
+        self.自動儲存()
 
     def 清空忽略路徑(self):
         if not self.忽略路徑列表:
@@ -110,19 +163,40 @@ class 設定分頁(ttk.Frame):
         if messagebox.askyesno("確認清空", "確定要清空所有忽略掃描路徑嗎？"):
             self.忽略路徑列表.clear()
             self.刷新忽略清單()
+            self.自動儲存()
 
-    def 儲存(self):
+    def 儲存(self, 顯示提示=True):
         輸出檔名 = self.輸出檔名.get().strip() or "重複檔案.xlsx"
+        輸出資料夾 = self.輸出資料夾.get().strip() or os.getcwd()
+        輸出資料夾 = os.path.normpath(os.path.abspath(輸出資料夾))
 
         if not 輸出檔名.lower().endswith(".xlsx"):
             輸出檔名 += ".xlsx"
 
+        if not os.path.isdir(輸出資料夾):
+            if 顯示提示:
+                messagebox.showwarning("設定未儲存", "Excel 輸出資料夾不存在")
+            return
+
         儲存設定({
             "允許刪除重複檔案": self.允許刪除.get(),
             "Excel輸出檔名": 輸出檔名,
+            "Excel輸出資料夾": 輸出資料夾,
+            "Excel自動命名": self.Excel自動命名.get(),
+            "Excel掃描後自動匯出": self.Excel掃描後自動匯出.get(),
             "掃描模式": self.掃描模式.get(),
+            "掃描空資料夾": self.掃描空資料夾.get(),
+            "允許勾選保留項目": self.允許勾選保留項目.get(),
             "啟用忽略掃描路徑": self.啟用忽略路徑.get(),
             "忽略掃描路徑": self.忽略路徑列表
         })
         self.輸出檔名.set(輸出檔名)
-        messagebox.showinfo("提示", "設定已儲存")
+        self.輸出資料夾.set(輸出資料夾)
+        if 顯示提示:
+            messagebox.showinfo("提示", "設定已儲存")
+
+    def 自動儲存(self):
+        try:
+            self.儲存(顯示提示=False)
+        except Exception:
+            pass

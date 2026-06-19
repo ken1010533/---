@@ -5,7 +5,7 @@ import subprocess
 import platform
 
 
-def 輸出Excel(重複資料, 輸出檔="重複檔案.xlsx"):
+def 輸出Excel(重複資料, 輸出檔="重複檔案.xlsx", 自動開啟=True):
     wb = Workbook()
     ws = wb.active
     ws.title = "重複檔案"
@@ -61,7 +61,8 @@ def 輸出Excel(重複資料, 輸出檔="重複檔案.xlsx"):
     wb.save(輸出檔)
     print(f"Excel已輸出：{輸出檔}")
 
-    開啟檔案(輸出檔)
+    if 自動開啟:
+        開啟檔案(輸出檔)
 
 
 def 開啟檔案(路徑):
