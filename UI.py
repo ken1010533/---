@@ -102,6 +102,7 @@ class 主應用程式(tk.Tk):
         設定分頁框架 = ttk.Frame(self.左側分頁)
         self.左側分頁.add(路徑分頁, text="檔案路徑")
         self.左側分頁.add(設定分頁框架, text="設定")
+        self.左側分頁.select(路徑分頁)
 
         self.設定頁 = 設定分頁(設定分頁框架, self)
         self.設定頁.pack(fill="both", expand=True)
@@ -125,10 +126,13 @@ class 主頁面區域(ttk.Frame):
         self.最後空資料夾結果 = []
         self.項目路徑對照 = {}
         self.不可勾選項目 = set()
+        self.保留項目集合 = set()
+        self.空資料夾項目集合 = set()
 
         self.掃描中 = False
         self.取消掃描中 = False
         self.刪除進行中 = False
+        self.取消刪除中 = False
 
         self.預覽圖片物件 = None
 
@@ -551,7 +555,8 @@ class 主頁面區域(ttk.Frame):
             self.狀態標籤.config(text="正在取消掃描...", foreground="orange")
             self.進度文字標籤.config(text="正在取消掃描，請稍候...")
         elif self.刪除進行中:
-            self.狀態標籤.config(text="刪除進行中，暫不支援中途中止", foreground="orange")
+            self.取消刪除中 = True
+            self.狀態標籤.config(text="正在取消刪除，已移到回收桶的項目不會還原", foreground="orange")
 
     def 掃描執行(self, 路徑列表, 掃描模式, 忽略路徑列表, 是否掃描空資料夾):
         try:
@@ -649,6 +654,7 @@ class 主頁面區域(ttk.Frame):
     def 掃描結束(self):
         self.掃描中 = False
         self.取消掃描中 = False
+        self.取消刪除中 = False
         self.設定按鈕狀態(True)
         self.取消按鈕.config(state="disabled")
 
@@ -776,8 +782,10 @@ class 主頁面區域(ttk.Frame):
             )
 
             self.項目路徑對照[子項目] = 正規路徑
-            if 是保留項目 and not 允許勾選保留項目:
-                self.不可勾選項目.add(子項目)
+            if 是保留項目:
+                self.保留項目集合.add(子項目)
+                if not 允許勾選保留項目:
+                    self.不可勾選項目.add(子項目)
             插入數量 += 1
 
         可處理數量 = 插入數量 if 允許勾選保留項目 else max(插入數量 - 1, 0)
@@ -787,6 +795,9 @@ class 主頁面區域(ttk.Frame):
             for 項目 in list(self.不可勾選項目):
                 if not self.tree.exists(項目):
                     self.不可勾選項目.discard(項目)
+            for 項目 in list(self.保留項目集合):
+                if not self.tree.exists(項目):
+                    self.保留項目集合.discard(項目)
             return 0
 
         return 可處理數量
@@ -813,6 +824,7 @@ class 主頁面區域(ttk.Frame):
             )
 
             self.項目路徑對照[子項目] = 正規路徑
+            self.空資料夾項目集合.add(子項目)
             插入數量 += 1
 
         if 插入數量 == 0 and self.tree.exists(父項目):
@@ -841,6 +853,32 @@ class 主頁面區域(ttk.Frame):
                     return "break"
                 self.切換勾選狀態(項目)
                 return "break"
+
+    def 套用保留項目設定(self, 允許勾選保留項目=None):
+        if 允許勾選保留項目 is None:
+            允許勾選保留項目 = self.取得設定()["允許勾選保留項目"]
+
+        for 項目 in list(self.保留項目集合):
+            if not self.tree.exists(項目):
+                self.保留項目集合.discard(項目)
+                self.不可勾選項目.discard(項目)
+                continue
+
+            值 = list(self.tree.item(項目, "values"))
+            if not 值:
+                continue
+
+            if 允許勾選保留項目:
+                self.不可勾選項目.discard(項目)
+                if 值[0] == "保留":
+                    值[0] = "☐"
+                    self.tree.item(項目, values=值)
+            else:
+                self.不可勾選項目.add(項目)
+                值[0] = "保留"
+                self.tree.item(項目, values=值)
+
+        self.更新勾選摘要()
 
     def 切換勾選狀態(self, 項目):
         值 = list(self.tree.item(項目, "values"))
@@ -1069,6 +1107,21 @@ class 主頁面區域(ttk.Frame):
             messagebox.showinfo("提示", "請先勾選要移到回收桶的檔案")
             return
 
+        已勾選保留項目 = [
+            路徑
+            for 項目ID, 路徑 in 已勾選
+            if 項目ID in self.保留項目集合
+        ]
+
+        if 已勾選保留項目:
+            確認保留項目 = messagebox.askyesno(
+                "包含每組第 1 個檔案",
+                f"你勾選了 {len(已勾選保留項目)} 個每組第 1 個預設保留檔案。\n\n"
+                "這些檔案原本是系統建議保留的項目。確定要繼續移到回收桶嗎？"
+            )
+            if not 確認保留項目:
+                return
+
         確認 = messagebox.askyesno(
             "確認移到回收桶",
             f"共勾選 {len(已勾選)} 個檔案。\n\n確定要移到回收桶嗎？"
@@ -1077,8 +1130,9 @@ class 主頁面區域(ttk.Frame):
             return
 
         self.刪除進行中 = True
+        self.取消刪除中 = False
         self.設定按鈕狀態(False)
-        self.取消按鈕.config(state="disabled")
+        self.取消按鈕.config(state="normal")
         self.進度條["value"] = 0
         self.進度文字標籤.config(text="準備開始刪除...")
         self.狀態標籤.config(text="刪除中，請稍候...", foreground="blue")
@@ -1086,57 +1140,126 @@ class 主頁面區域(ttk.Frame):
         threading.Thread(target=self.刪除執行, args=(已勾選,), daemon=True).start()
 
     def 刪除執行(self, 已勾選):
-        成功數 = 0
         失敗清單 = []
         總數 = len(已勾選)
+        有效項目 = []
 
-        for 索引, (項目ID, 路徑) in enumerate(已勾選, start=1):
-            try:
+        try:
+            for 項目ID, 路徑 in 已勾選:
                 正規路徑 = os.path.normpath(os.path.abspath(路徑))
+                if os.path.exists(正規路徑):
+                    有效項目.append((項目ID, 正規路徑))
+                else:
+                    失敗清單.append(f"{路徑}\n原因：找不到檔案")
 
-                if not os.path.exists(正規路徑):
-                    raise FileNotFoundError(f"找不到檔案：{正規路徑}")
+            if not 有效項目:
+                self.after(0, self.刪除完成, 0, 失敗清單)
+                return
 
-                send2trash(正規路徑)
-                成功數 += 1
+            批次大小 = 100
+            批次模式成功 = True
+            已批次完成項目 = []
+            for 起點 in range(0, len(有效項目), 批次大小):
+                if self.取消刪除中:
+                    break
 
-                self.after(0, self.刪除單筆完成更新UI, 項目ID)
+                批次 = 有效項目[起點:起點 + 批次大小]
+                try:
+                    self.after(0, self.狀態標籤.config, {"text": f"批次移到回收桶中：{起點}/{總數}", "foreground": "blue"})
+                    send2trash([路徑 for _, 路徑 in 批次])
+                    已批次完成項目.extend([項目ID for 項目ID, _ in 批次])
+                except Exception:
+                    批次模式成功 = False
+                    break
 
-            except Exception as e:
-                失敗清單.append(f"{路徑}\n原因：{e}")
+            if 批次模式成功:
+                if self.取消刪除中:
+                    失敗清單.append("使用者取消刪除，尚未處理的項目已保留。")
+                self.after(0, self.逐筆移除刪除項目UI, 已批次完成項目, 0, 總數, len(失敗清單), 失敗清單)
+                return
 
-            百分比 = (索引 / 總數) * 100
-            self.after(0, self.更新刪除進度, 索引, 總數, 百分比)
+            成功項目 = list(已批次完成項目)
+            已批次完成集合 = set(已批次完成項目)
+            待逐筆處理項目 = [
+                (項目ID, 正規路徑)
+                for 項目ID, 正規路徑 in 有效項目
+                if 項目ID not in 已批次完成集合
+            ]
 
-        self.after(0, self.刪除完成, 成功數, 失敗清單)
+            for 項目ID, 正規路徑 in 待逐筆處理項目:
+                if self.取消刪除中:
+                    失敗清單.append("使用者取消刪除，尚未處理的項目已保留。")
+                    break
+
+                try:
+                    send2trash(正規路徑)
+                    成功項目.append(項目ID)
+                    已處理 = len(失敗清單) + len(成功項目)
+                    百分比 = (已處理 / 總數) * 100
+                    self.after(0, self.刪除單筆完成更新UI, 項目ID, 已處理, 總數, 百分比)
+
+                except Exception as e:
+                    失敗清單.append(f"{正規路徑}\n原因：{e}")
+
+        except Exception as e:
+            失敗清單.append(f"刪除流程中斷\n原因：{e}")
+        finally:
+            if '成功項目' in locals():
+                self.after(0, self.刪除完成, len(成功項目), 失敗清單)
 
     def 更新刪除進度(self, 目前, 總數, 百分比):
         self.進度條["value"] = 百分比
         self.進度文字標籤.config(text=f"刪除進度：{目前}/{總數}（{百分比:.1f}%）")
         self.狀態標籤.config(text=f"刪除中：{目前}/{總數}（{百分比:.1f}%）", foreground="blue")
 
-    def 刪除單筆完成更新UI(self, 項目ID):
-        if self.tree.exists(項目ID):
-            父項目 = self.tree.parent(項目ID)
-            self.tree.delete(項目ID)
+    def 刪除單筆完成更新UI(self, 項目ID, 目前, 總數, 百分比):
+        self.移除結果項目(項目ID)
+        self.更新刪除進度(目前, 總數, 百分比)
 
-            if 項目ID in self.項目路徑對照:
-                del self.項目路徑對照[項目ID]
+    def 逐筆移除刪除項目UI(self, 項目ID列表, 索引, 總數, 已處理基準, 失敗清單):
+        if 索引 >= len(項目ID列表):
+            self.刪除完成(len(項目ID列表), 失敗清單)
+            return
 
-            if 父項目 and self.tree.exists(父項目):
-                if len(self.tree.get_children(父項目)) == 0:
-                    self.tree.delete(父項目)
+        項目ID = 項目ID列表[索引]
+        self.移除結果項目(項目ID)
+        目前 = 已處理基準 + 索引 + 1
+        百分比 = (目前 / 總數) * 100 if 總數 else 100
+        self.更新刪除進度(目前, 總數, 百分比)
+        self.after(1, self.逐筆移除刪除項目UI, 項目ID列表, 索引 + 1, 總數, 已處理基準, 失敗清單)
 
-        self.更新結果摘要()
-        self.更新勾選摘要()
+    def 移除結果項目(self, 項目ID):
+        if not self.tree.exists(項目ID):
+            return
+
+        父項目 = self.tree.parent(項目ID)
+        self.項目路徑對照.pop(項目ID, None)
+        self.不可勾選項目.discard(項目ID)
+        self.保留項目集合.discard(項目ID)
+        self.空資料夾項目集合.discard(項目ID)
+        self.tree.delete(項目ID)
+
+        if 父項目 and self.tree.exists(父項目) and len(self.tree.get_children(父項目)) == 0:
+            self.tree.delete(父項目)
 
     def 刪除完成(self, 成功數, 失敗清單):
+        已取消刪除 = any("使用者取消刪除" in 訊息 for 訊息 in 失敗清單)
         self.刪除進行中 = False
+        self.取消刪除中 = False
         self.設定按鈕狀態(True)
         self.取消按鈕.config(state="disabled")
         self.清空預覽()
+        self.更新結果摘要()
+        self.更新勾選摘要()
 
-        if 失敗清單:
+        if 已取消刪除:
+            self.狀態標籤.config(text=f"刪除已取消，成功 {成功數} 個", foreground="orange")
+            self.進度文字標籤.config(text=f"刪除已取消：成功 {成功數} 個，尚未處理的項目已保留")
+            messagebox.showinfo(
+                "刪除已取消",
+                f"已停止後續刪除。\n已成功移到回收桶 {成功數} 個項目，尚未處理的項目已保留。"
+            )
+        elif 失敗清單:
             self.狀態標籤.config(text=f"刪除完成，成功 {成功數} 個，部分失敗", foreground="orange")
             self.進度文字標籤.config(text=f"刪除完成：成功 {成功數} 個，部分失敗")
             messagebox.showwarning(
@@ -1255,6 +1378,8 @@ class 主頁面區域(ttk.Frame):
 
         self.項目路徑對照.clear()
         self.不可勾選項目.clear()
+        self.保留項目集合.clear()
+        self.空資料夾項目集合.clear()
         self.結果摘要標籤.config(text="尚未開始掃描")
         self.勾選摘要標籤.config(text="已勾選 0 個項目，總大小 0.00 MB")
         self.清空預覽()

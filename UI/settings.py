@@ -86,7 +86,7 @@ class 設定分頁(ttk.Frame):
             self,
             text="允許勾選每組第 1 個檔案",
             variable=self.允許勾選保留項目,
-            command=self.自動儲存
+            command=self.保留項目設定變更
         ).grid(row=11, column=0, sticky="w", padx=10, pady=(2, 6))
 
         ttk.Checkbutton(
@@ -200,3 +200,9 @@ class 設定分頁(ttk.Frame):
             self.儲存(顯示提示=False)
         except Exception:
             pass
+
+    def 保留項目設定變更(self):
+        self.自動儲存()
+        主頁面 = getattr(self.main_app, "主頁面", None)
+        if 主頁面:
+            主頁面.套用保留項目設定(self.允許勾選保留項目.get())

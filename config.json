@@ -1,12 +1,12 @@
 {
     "允許刪除重複檔案": true,
     "Excel輸出檔名": "重複檔案.xlsx",
-    "Excel輸出資料夾": "C:\\Users\\a\\Desktop\\新增資料夾",
+    "Excel輸出資料夾": "C:\\Users\\a\\Desktop",
     "Excel自動命名": true,
     "Excel掃描後自動匯出": false,
-    "掃描模式": "快速",
+    "掃描模式": "完整",
     "掃描空資料夾": true,
-    "允許勾選保留項目": true,
+    "允許勾選保留項目": false,
     "啟用忽略掃描路徑": true,
     "忽略掃描路徑": []
 }
