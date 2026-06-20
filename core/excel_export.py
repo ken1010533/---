@@ -1,3 +1,8 @@
+"""Excel 匯出工具。
+
+目前用來匯出重複檔案群組；UI 會決定輸出位置與是否自動開啟。
+"""
+
 from openpyxl import Workbook
 from openpyxl.styles import PatternFill
 import os
@@ -6,6 +11,7 @@ import platform
 
 
 def 輸出Excel(重複資料, 輸出檔="重複檔案.xlsx", 自動開啟=True):
+    """把重複檔案群組寫成 Excel，並可選擇輸出後自動開啟。"""
     wb = Workbook()
     ws = wb.active
     ws.title = "重複檔案"
@@ -66,6 +72,7 @@ def 輸出Excel(重複資料, 輸出檔="重複檔案.xlsx", 自動開啟=True):
 
 
 def 開啟檔案(路徑):
+    """依作業系統使用預設程式開啟輸出檔。"""
     系統 = platform.system()
 
     if 系統 == "Windows":
